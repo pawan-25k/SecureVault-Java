@@ -2,6 +2,9 @@ package com.securevault.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,5 +48,8 @@ public class User {
         updatedAt = LocalDateTime.now();
     }
 
-
+    @OneToMany(mappedBy = "user",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true)
+    private List<Credential> credentials = new ArrayList<>();
 }

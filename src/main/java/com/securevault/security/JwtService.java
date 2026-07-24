@@ -36,6 +36,15 @@ public class JwtService {
         return getClaims(token).getSubject();
     }
 
+    public boolean isTokenValid(String token) {
+        try {
+            getClaims(token);
+            return !isExpired(token);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public boolean isTokenValid(String token, String email) {
         return extractEmail(token).equals(email) && !isExpired(token);
     }
