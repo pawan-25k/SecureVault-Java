@@ -2,8 +2,14 @@ package com.securevault.controller;
 
 import com.securevault.dto.CredentialRequest;
 import com.securevault.dto.CredentialResponse;
+import com.securevault.dto.PagedResponse;
+import com.securevault.dto.PasswordHistoryResponse;
 import com.securevault.service.CredentialService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -29,8 +35,31 @@ public class CredentialController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CredentialResponse>> getAll(Authentication authentication) {
-        return ResponseEntity.ok(credentialService.getAll(authentication.getName()));
+    public ResponseEntity<PagedResponse<CredentialResponse>> getAll(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "asc") String direction,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String website,
+            Authentication authentication) {
+
+        Sort sort = direction.equalsIgnoreCase("desc")
+                ? Sort.by(sortBy).descending()
+                : Sort.by(sortBy).ascending();
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+
+        Page<CredentialResponse> result = credentialService.getAllPaginated(
+                authentication.getName(),
+                title,
+                username,
+                website,
+                pageable
+        );
+
+        return ResponseEntity.ok(new PagedResponse<>(result));
     }
 
     @PutMapping("/{id}")
@@ -49,5 +78,12 @@ public class CredentialController {
 
         credentialService.delete(id, authentication.getName());
         return ResponseEntity.noContent().build();
+    }
+    @GetMapping("/{id}/history")
+    public ResponseEntity<List<PasswordHistoryResponse>> getPasswordHistory(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(credentialService.getPasswordHistory(id, authentication.getName()));
     }
 }

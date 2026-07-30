@@ -2,15 +2,22 @@ package com.securevault.service.impl;
 
 import com.securevault.dto.CredentialRequest;
 import com.securevault.dto.CredentialResponse;
+import com.securevault.dto.PasswordHistoryResponse;
 import com.securevault.entity.AuditLog;
 import com.securevault.entity.Credential;
+import com.securevault.entity.PasswordHistory;
 import com.securevault.entity.User;
+import com.securevault.exception.PasswordReuseException;
 import com.securevault.repository.AuditLogRepository;
 import com.securevault.repository.CredentialRepository;
+import com.securevault.repository.PasswordHistoryRepository;
 import com.securevault.repository.UserRepository;
 
 import com.securevault.security.AESService;
 import com.securevault.service.CredentialService;
+import com.securevault.specification.CredentialSpecification;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,16 +31,19 @@ public class CredentialServiceImpl implements CredentialService {
     private final UserRepository userRepository;
     private final AESService aesService;
     private final AuditLogRepository auditLogRepository;
+    private final PasswordHistoryRepository passwordHistoryRepository;
 
     public CredentialServiceImpl(
             CredentialRepository credentialRepository,
             UserRepository userRepository,
             AESService aesService,
-            AuditLogRepository auditLogRepository) {
+            AuditLogRepository auditLogRepository,
+            PasswordHistoryRepository passwordHistoryRepository) {
         this.credentialRepository = credentialRepository;
         this.userRepository = userRepository;
         this.aesService = aesService;
         this.auditLogRepository = auditLogRepository;
+        this.passwordHistoryRepository = passwordHistoryRepository;
     }
 
     @Override
@@ -52,7 +62,10 @@ public class CredentialServiceImpl implements CredentialService {
 
         Credential saved = credentialRepository.save(credential);
 
-        // Audit Logging via Helper Method
+        // Save initial password history (Version 1)
+        savePasswordHistory(saved, saved.getEncryptedPassword(), 1);
+
+        // Audit Logging
         saveAuditLog("CREATE", saved.getId(), email);
 
         return mapToResponse(saved);
@@ -67,20 +80,75 @@ public class CredentialServiceImpl implements CredentialService {
     }
 
     @Override
+    public List<PasswordHistoryResponse> getPasswordHistory(Long credentialId, String email) {
+        // Verify ownership first
+        Credential credential = credentialRepository.findByIdAndUserEmail(credentialId, email)
+                .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
+
+        return passwordHistoryRepository.findTop5ByCredentialIdOrderByVersionDesc(credential.getId())
+                .stream()
+                .map(history -> new PasswordHistoryResponse(
+                        history.getId(),
+                        aesService.decrypt(history.getEncryptedPassword()),
+                        history.getVersion(),
+                        history.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public Page<CredentialResponse> getAllPaginated(
+            String email,
+            String title,
+            String username,
+            String website,
+            Pageable pageable) {
+
+        var spec = CredentialSpecification.filterCredentials(email, title, username, website);
+
+        return credentialRepository.findAll(spec, pageable)
+                .map(this::mapToResponse);
+    }
+
+    @Override
     @Transactional
     public CredentialResponse update(Long id, CredentialRequest request, String email) {
         Credential credential = credentialRepository.findByIdAndUserEmail(id, email)
                 .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
 
+        // 1. Fetch current password history
+        var history = passwordHistoryRepository.findTop5ByCredentialIdOrderByVersionDesc(id);
+
+        // 2. Check if the password actually changed
+        String currentDecryptedPassword = aesService.decrypt(credential.getEncryptedPassword());
+        boolean isPasswordChanged = !currentDecryptedPassword.equals(request.getPassword());
+
+        // 3. If password IS changed, enforce that it wasn't used in the last 5 versions
+        if (isPasswordChanged) {
+            for (var entry : history) {
+                String decryptedOldPassword = aesService.decrypt(entry.getEncryptedPassword());
+                if (decryptedOldPassword.equals(request.getPassword())) {
+                    throw new PasswordReuseException("Password cannot be one of the last 5 used passwords");
+                }
+            }
+
+            // Save the OLD active password into history before updating to the new one
+            int nextVersion = history.isEmpty() ? 1 : history.get(0).getVersion() + 1;
+            savePasswordHistory(credential, credential.getEncryptedPassword(), nextVersion);
+
+            // Set new password
+            credential.setEncryptedPassword(aesService.encrypt(request.getPassword()));
+        }
+
+        // 4. Update non-password fields
         credential.setTitle(request.getTitle());
         credential.setWebsite(request.getWebsite());
         credential.setUsername(request.getUsername());
-        credential.setEncryptedPassword(aesService.encrypt(request.getPassword()));
         credential.setNotes(request.getNotes());
 
         Credential updated = credentialRepository.save(credential);
 
-        // Audit Logging via Helper Method
+        // Audit Logging
         saveAuditLog("UPDATE", updated.getId(), email);
 
         return mapToResponse(updated);
@@ -98,7 +166,6 @@ public class CredentialServiceImpl implements CredentialService {
         saveAuditLog("DELETE", id, email);
     }
 
-
     // Private Helper Method to keep code DRY
     private void saveAuditLog(String action, Long entityId, String performedBy) {
         AuditLog auditLog = AuditLog.builder()
@@ -108,7 +175,15 @@ public class CredentialServiceImpl implements CredentialService {
                 .performedBy(performedBy)
                 .build();
         auditLogRepository.save(auditLog);
+    }
 
+    private void savePasswordHistory(Credential credential, String encryptedPassword, int version) {
+        PasswordHistory history = PasswordHistory.builder()
+                .credential(credential)
+                .encryptedPassword(encryptedPassword)
+                .version(version)
+                .build();
+        passwordHistoryRepository.save(history);
     }
 
     private CredentialResponse mapToResponse(Credential credential) {
@@ -121,4 +196,5 @@ public class CredentialServiceImpl implements CredentialService {
                 credential.getNotes()
         );
     }
+
 }
