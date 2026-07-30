@@ -58,4 +58,9 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
+    @ExceptionHandler(InvalidCredentialStateException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidCredentialState(InvalidCredentialStateException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", ex.getMessage()));
+    }
+
 }

@@ -86,4 +86,24 @@ public class CredentialController {
 
         return ResponseEntity.ok(credentialService.getPasswordHistory(id, authentication.getName()));
     }
+    @PatchMapping("/{id}/restore")
+    public ResponseEntity<CredentialResponse> restore(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(credentialService.restore(id, authentication.getName()));
+    }
+    @GetMapping("/trash")
+    public ResponseEntity<List<CredentialResponse>> getTrash(Authentication authentication) {
+        return ResponseEntity.ok(credentialService.getDeletedCredentials(authentication.getName()));
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<Void> permanentlyDelete(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        credentialService.permanentlyDelete(id, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
 }

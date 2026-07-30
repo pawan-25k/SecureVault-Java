@@ -7,6 +7,7 @@ import com.securevault.entity.AuditLog;
 import com.securevault.entity.Credential;
 import com.securevault.entity.PasswordHistory;
 import com.securevault.entity.User;
+import com.securevault.exception.InvalidCredentialStateException;
 import com.securevault.exception.PasswordReuseException;
 import com.securevault.repository.AuditLogRepository;
 import com.securevault.repository.CredentialRepository;
@@ -16,12 +17,17 @@ import com.securevault.repository.UserRepository;
 import com.securevault.security.AESService;
 import com.securevault.service.CredentialService;
 import com.securevault.specification.CredentialSpecification;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+
 import java.util.stream.Collectors;
 
 @Service
@@ -73,26 +79,9 @@ public class CredentialServiceImpl implements CredentialService {
 
     @Override
     public List<CredentialResponse> getAll(String email) {
-        return credentialRepository.findByUserEmail(email)
+        return credentialRepository.findByUserEmailAndDeletedFalse(email)
                 .stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
-    }
-
-    @Override
-    public List<PasswordHistoryResponse> getPasswordHistory(Long credentialId, String email) {
-        // Verify ownership first
-        Credential credential = credentialRepository.findByIdAndUserEmail(credentialId, email)
-                .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
-
-        return passwordHistoryRepository.findTop5ByCredentialIdOrderByVersionDesc(credential.getId())
-                .stream()
-                .map(history -> new PasswordHistoryResponse(
-                        history.getId(),
-                        aesService.decrypt(history.getEncryptedPassword()),
-                        history.getVersion(),
-                        history.getCreatedAt()
-                ))
                 .collect(Collectors.toList());
     }
 
@@ -104,7 +93,8 @@ public class CredentialServiceImpl implements CredentialService {
             String website,
             Pageable pageable) {
 
-        var spec = CredentialSpecification.filterCredentials(email, title, username, website);
+        // Delegate directly to CredentialSpecification
+        Specification<Credential> spec = CredentialSpecification.filterCredentials(email, title, username, website);
 
         return credentialRepository.findAll(spec, pageable)
                 .map(this::mapToResponse);
@@ -113,7 +103,7 @@ public class CredentialServiceImpl implements CredentialService {
     @Override
     @Transactional
     public CredentialResponse update(Long id, CredentialRequest request, String email) {
-        Credential credential = credentialRepository.findByIdAndUserEmail(id, email)
+        Credential credential = credentialRepository.findByIdAndUserEmailAndDeletedFalse(id, email)
                 .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
 
         // 1. Fetch current password history
@@ -157,10 +147,13 @@ public class CredentialServiceImpl implements CredentialService {
     @Override
     @Transactional
     public void delete(Long id, String email) {
-        Credential credential = credentialRepository.findByIdAndUserEmail(id, email)
+        Credential credential = credentialRepository.findByIdAndUserEmailAndDeletedFalse(id, email)
                 .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
 
-        credentialRepository.delete(credential);
+        // Soft delete
+        credential.setDeleted(true);
+        credential.setDeletedAt(LocalDateTime.now());
+        credentialRepository.save(credential);
 
         // Audit Logging via Helper Method
         saveAuditLog("DELETE", id, email);
@@ -175,6 +168,22 @@ public class CredentialServiceImpl implements CredentialService {
                 .performedBy(performedBy)
                 .build();
         auditLogRepository.save(auditLog);
+    }
+
+    @Override
+    public List<PasswordHistoryResponse> getPasswordHistory(Long credentialId, String email) {
+        Credential credential = credentialRepository.findByIdAndUserEmailAndDeletedFalse(credentialId, email)
+                .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
+
+        return passwordHistoryRepository.findTop5ByCredentialIdOrderByVersionDesc(credential.getId())
+                .stream()
+                .map(history -> new PasswordHistoryResponse(
+                        history.getId(),
+                        aesService.decrypt(history.getEncryptedPassword()),
+                        history.getVersion(),
+                        history.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
     }
 
     private void savePasswordHistory(Credential credential, String encryptedPassword, int version) {
@@ -195,6 +204,51 @@ public class CredentialServiceImpl implements CredentialService {
                 aesService.decrypt(credential.getEncryptedPassword()),
                 credential.getNotes()
         );
+    }
+    @Override
+    @Transactional
+    public CredentialResponse restore(Long id, String email) {
+        // 1. Find credential regardless of deleted status
+        Credential credential = credentialRepository.findByIdAndUserEmail(id, email)
+                .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
+
+        // 2. Restore flags
+        credential.setDeleted(false);
+        credential.setDeletedAt(null);
+
+        // 3. Save updated entity
+        Credential restored = credentialRepository.save(credential);
+
+        // 4. Audit Log ("RESTORE")
+        saveAuditLog("RESTORE", restored.getId(), email);
+
+        return mapToResponse(restored);
+    }
+    @Override
+    public List<CredentialResponse> getDeletedCredentials(String email) {
+        return credentialRepository.findByUserEmailAndDeletedTrue(email)
+                .stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public void permanentlyDelete(Long id, String email) {
+        // 1. Find credential regardless of deleted status
+        Credential credential = credentialRepository.findByIdAndUserEmail(id, email)
+                .orElseThrow(() -> new RuntimeException("Credential not found or unauthorized"));
+
+        // 2. Business Rule: Ensure it is already soft-deleted
+        if (!credential.isDeleted()) {
+            throw new InvalidCredentialStateException("Credential must be moved to trash before permanent deletion.");
+        }
+
+        // 3. Remove row from database completely
+        credentialRepository.delete(credential);
+
+        // 4. Record audit log for permanent deletion
+        saveAuditLog("PERMANENT_DELETE", id, email);
     }
 
 }

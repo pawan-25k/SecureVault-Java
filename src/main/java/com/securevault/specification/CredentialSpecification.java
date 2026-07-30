@@ -1,8 +1,12 @@
 package com.securevault.specification;
 
 import com.securevault.entity.Credential;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.util.StringUtils;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class CredentialSpecification {
 
@@ -12,45 +16,37 @@ public class CredentialSpecification {
             String username,
             String website) {
 
-        return (root, query, criteriaBuilder) -> {
-            var predicates = criteriaBuilder.conjunction();
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
 
-            // Always enforce user scope for security
-            predicates.getExpressions().add(
-                    criteriaBuilder.equal(root.get("user").get("email"), email)
-            );
+            // 1. MUST NOT BE DELETED (Soft delete condition)
+            predicates.add(cb.isFalse(root.get("deleted")));
 
-            // Filter by Title (case-insensitive substring match)
+            // 2. MUST BELONG TO USER
+            predicates.add(cb.equal(root.get("user").get("email"), email));
+
+            // 3. Filter by Title
             if (StringUtils.hasText(title)) {
-                predicates.getExpressions().add(
-                        criteriaBuilder.like(
-                                criteriaBuilder.lower(root.get("title")),
-                                "%" + title.toLowerCase() + "%"
-                        )
+                predicates.add(
+                        cb.like(cb.lower(root.get("title")), "%" + title.toLowerCase() + "%")
                 );
             }
 
-            // Filter by Username (case-insensitive substring match)
+            // 4. Filter by Username
             if (StringUtils.hasText(username)) {
-                predicates.getExpressions().add(
-                        criteriaBuilder.like(
-                                criteriaBuilder.lower(root.get("username")),
-                                "%" + username.toLowerCase() + "%"
-                        )
+                predicates.add(
+                        cb.like(cb.lower(root.get("username")), "%" + username.toLowerCase() + "%")
                 );
             }
 
-            // Filter by Website (case-insensitive substring match)
+            // 5. Filter by Website
             if (StringUtils.hasText(website)) {
-                predicates.getExpressions().add(
-                        criteriaBuilder.like(
-                                criteriaBuilder.lower(root.get("website")),
-                                "%" + website.toLowerCase() + "%"
-                        )
+                predicates.add(
+                        cb.like(cb.lower(root.get("website")), "%" + website.toLowerCase() + "%")
                 );
             }
 
-            return predicates;
+            return cb.and(predicates.toArray(new Predicate[0]));
         };
     }
 }

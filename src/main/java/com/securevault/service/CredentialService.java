@@ -25,4 +25,7 @@ public interface CredentialService {
     CredentialResponse update(Long id, CredentialRequest request, String email);
 
     void delete(Long id, String email);
+    CredentialResponse restore(Long id, String email);
+    List<CredentialResponse> getDeletedCredentials(String email);
+    void permanentlyDelete(Long id, String email);
 }
