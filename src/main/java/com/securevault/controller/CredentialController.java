@@ -106,4 +106,11 @@ public class CredentialController {
         credentialService.permanentlyDelete(id, authentication.getName());
         return ResponseEntity.noContent().build();
     }
+    @GetMapping("/{id}")
+    public ResponseEntity<CredentialResponse> getById(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(credentialService.getCredentialById(id, authentication.getName()));
+    }
 }

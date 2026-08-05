@@ -14,7 +14,17 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // Handle standard business logic exceptions (e.g., "User not found", "Invalid credentials")
+    // Helper method for standard error payload
+    private ResponseEntity<Object> buildErrorResponse(String message, HttpStatus status) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("status", status.value());
+        body.put("error", status.getReasonPhrase());
+        body.put("message", message);
+        return new ResponseEntity<>(body, status);
+    }
+
+    // Handle standard business logic exceptions (e.g., fallback for runtime exceptions)
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, Object>> handleRuntimeException(RuntimeException ex) {
         Map<String, Object> response = new HashMap<>();
@@ -48,6 +58,8 @@ public class GlobalExceptionHandler {
 
         return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
     }
+
+    // 409 - Password Reuse Conflict
     @ExceptionHandler(PasswordReuseException.class)
     public ResponseEntity<Map<String, Object>> handlePasswordReuseException(PasswordReuseException ex) {
         Map<String, Object> body = new HashMap<>();
@@ -58,9 +70,28 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
-    @ExceptionHandler(InvalidCredentialStateException.class)
-    public ResponseEntity<Map<String, String>> handleInvalidCredentialState(InvalidCredentialStateException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", ex.getMessage()));
+
+    // 404 - Not Found
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<Object> handleResourceNotFoundException(ResourceNotFoundException ex) {
+        return buildErrorResponse(ex.getMessage(), HttpStatus.NOT_FOUND);
     }
 
+    // 403 - Forbidden
+    @ExceptionHandler(UnauthorizedAccessException.class)
+    public ResponseEntity<Object> handleUnauthorizedAccessException(UnauthorizedAccessException ex) {
+        return buildErrorResponse(ex.getMessage(), HttpStatus.FORBIDDEN);
+    }
+
+    // 409 - Conflict
+    @ExceptionHandler(CredentialAlreadySharedException.class)
+    public ResponseEntity<Object> handleCredentialAlreadySharedException(CredentialAlreadySharedException ex) {
+        return buildErrorResponse(ex.getMessage(), HttpStatus.CONFLICT);
+    }
+
+    // 400 - Bad Request
+    @ExceptionHandler(InvalidCredentialStateException.class)
+    public ResponseEntity<Object> handleInvalidCredentialStateException(InvalidCredentialStateException ex) {
+        return buildErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST);
+    }
 }
