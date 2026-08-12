@@ -1,12 +1,11 @@
 package com.securevault.controller;
-import com.securevault.dto.LoginRequest;
-import com.securevault.dto.LoginResponse;
-import com.securevault.dto.RegisterResponse;
-import com.securevault.dto.RegisterRequest;
+import com.securevault.dto.*;
 import com.securevault.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -28,8 +27,37 @@ public class AuthController {
     }
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
-            @Valid @RequestBody LoginRequest request) {
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
 
-        return ResponseEntity.ok(userService.login(request));
+        String ipAddress = httpRequest.getRemoteAddr();
+        String userAgent = httpRequest.getHeader("User-Agent");
+
+        return ResponseEntity.ok(
+                userService.login(request, ipAddress, userAgent)
+        );
+    }
+    @GetMapping("/profile")
+    public ResponseEntity<UserProfileResponse> getProfile(
+            Authentication authentication) {
+
+        String email = authentication.getName();
+
+        return ResponseEntity.ok(
+                userService.getProfile(email)
+        );
+    }
+    @PostMapping("/logout")
+    public ResponseEntity<String> logout(
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
+
+        String email = authentication.getName();
+        String ipAddress = httpRequest.getRemoteAddr();
+        String userAgent = httpRequest.getHeader("User-Agent");
+
+        userService.logout(email, ipAddress, userAgent);
+
+        return ResponseEntity.ok("Logout successful");
     }
 }

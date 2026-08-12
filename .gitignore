@@ -44,3 +44,6 @@ build/
 
 # Environment / Secret files (if you use them later)
 .env
+
+# Application logs
+logs/

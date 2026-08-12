@@ -1,16 +1,7 @@
 package com.securevault.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import jakarta.persistence.*;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -37,6 +28,15 @@ public class AuditLog {
 
     @Column(nullable = false)
     private String performedBy;
+
+    @Column(length = 100)
+    private String ipAddress;
+
+    @Column(length = 500)
+    private String userAgent;
+
+    @Column(length = 20)
+    private String riskLevel;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime timestamp;

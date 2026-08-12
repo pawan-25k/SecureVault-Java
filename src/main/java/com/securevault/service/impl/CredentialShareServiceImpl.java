@@ -39,7 +39,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
     private final AuditLogRepository auditLogRepository;
     private final AsyncService asyncService;
     private final AESService aesService;
-    private final CredentialAuthorizationService authorizationService; // Injected Authorization Service
+    private final CredentialAuthorizationService authorizationService;
 
     @Override
     @Transactional
@@ -54,6 +54,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
 
         // 3. Credential must not be soft deleted
         if (credential.isDeleted()) {
+            log.warn("User [{}] attempted to share deleted credential [{}]", ownerEmail, credential.getId());
             throw new InvalidCredentialStateException("Deleted credentials cannot be shared.");
         }
 
@@ -63,6 +64,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
 
         // 5. Prevent self-sharing
         if (credential.getUser().getEmail().equals(sharedUser.getEmail())) {
+            log.warn("User [{}] attempted self-sharing on credential [{}]", ownerEmail, credential.getId());
             throw new InvalidCredentialStateException("You cannot share a credential with yourself.");
         }
 
@@ -74,6 +76,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
                 ).isPresent();
 
         if (alreadyShared) {
+            log.warn("Duplicate share attempt for credential [{}] with user [{}]", credential.getId(), request.getSharedWithEmail());
             throw new CredentialAlreadySharedException("Credential already shared with this user.");
         }
 
@@ -97,8 +100,8 @@ public class CredentialShareServiceImpl implements CredentialShareService {
                 .performedBy(ownerEmail)
                 .build());
 
-        asyncService.logActivity(String.format("Credential \"%s\" shared with %s",
-                credential.getTitle(), sharedUser.getEmail()));
+        log.info("Credential [{}] shared with [{}] by [{}]", credential.getId(), sharedUser.getEmail(), ownerEmail);
+        asyncService.logActivity(String.format("Credential \"%s\" shared with %s", credential.getTitle(), sharedUser.getEmail()));
 
         return mapToShareResponse(savedShare);
     }
@@ -106,11 +109,9 @@ public class CredentialShareServiceImpl implements CredentialShareService {
     @Override
     @Transactional(readOnly = true)
     public List<ShareCredentialResponse> getReceivedShares(String email) {
-
-        asyncService.logActivity("Viewed shared credentials");
-
+        // OPTIMIZED: Use optimized repository method that fetches all relations in one query
         List<CredentialShare> activeShares = credentialShareRepository
-                .findBySharedWithUserEmailAndActiveTrue(email);
+                .findReceivedSharesWithDetails(email);
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -128,21 +129,20 @@ public class CredentialShareServiceImpl implements CredentialShareService {
             UpdateSharePermissionRequest request,
             String ownerEmail) {
 
-        CredentialShare share = credentialShareRepository.findById(shareId)
+        // OPTIMIZED: Use findByIdWithDetails to fetch all relations in one query
+        CredentialShare share = credentialShareRepository.findByIdWithDetails(shareId)
                 .orElseThrow(() -> new ResourceNotFoundException("Credential share not found with ID: " + shareId));
 
         // Delegate Ownership/Share Authorization Check using the underlying credential
         authorizationService.canShare(share.getCredential(), ownerEmail);
 
-        if (!share.isActive()) {
-            throw new InvalidCredentialStateException("Cannot update an inactive share.");
-        }
-
-        if (share.getExpiresAt() != null && share.getExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new InvalidCredentialStateException("Cannot update an expired share.");
+        if (!share.isActive() || (share.getExpiresAt() != null && share.getExpiresAt().isBefore(LocalDateTime.now()))) {
+            log.warn("Attempted permission update on invalid/expired share [{}] by [{}]", shareId, ownerEmail);
+            throw new InvalidCredentialStateException("Cannot update an inactive or expired share.");
         }
 
         if (share.getPermission() == request.getPermission()) {
+            log.warn("No-op permission change attempt on share [{}]", shareId);
             throw new InvalidCredentialStateException("Permission is already set to the requested value.");
         }
 
@@ -157,6 +157,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
                 .performedBy(ownerEmail)
                 .build());
 
+        log.info("Share [{}] permission changed from [{}] to [{}]", shareId, oldPermission, request.getPermission());
         asyncService.logActivity(String.format(
                 "Updated sharing permission for credential \"%s\" from %s to %s",
                 share.getCredential().getTitle(), oldPermission, request.getPermission()
@@ -169,13 +170,15 @@ public class CredentialShareServiceImpl implements CredentialShareService {
     @Transactional
     public void revokeShare(Long shareId, String ownerEmail) {
 
-        CredentialShare share = credentialShareRepository.findById(shareId)
+        // OPTIMIZED: Use findByIdWithDetails to fetch all relations in one query
+        CredentialShare share = credentialShareRepository.findByIdWithDetails(shareId)
                 .orElseThrow(() -> new ResourceNotFoundException("Credential share not found with ID: " + shareId));
 
         // Delegate Ownership/Share Authorization Check
         authorizationService.canShare(share.getCredential(), ownerEmail);
 
         if (!share.isActive()) {
+            log.warn("Attempted duplicate revocation of share [{}] by [{}]", shareId, ownerEmail);
             throw new InvalidCredentialStateException("Share has already been revoked.");
         }
 
@@ -189,6 +192,7 @@ public class CredentialShareServiceImpl implements CredentialShareService {
                 .performedBy(ownerEmail)
                 .build());
 
+        log.info("Share [{}] revoked by [{}]", shareId, ownerEmail);
         asyncService.logActivity(String.format(
                 "Revoked credential share for \"%s\"",
                 share.getCredential().getTitle()

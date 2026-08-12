@@ -1,11 +1,17 @@
 package com.securevault.service;
-import com.securevault.dto.LoginRequest;
-import com.securevault.dto.LoginResponse;
-import com.securevault.dto.RegisterResponse;
-import com.securevault.dto.RegisterRequest;
+
+import com.securevault.dto.*;
 
 public interface UserService {
 
     RegisterResponse register(RegisterRequest request);
-    LoginResponse login(LoginRequest request);
+
+    LoginResponse login(
+            LoginRequest request,
+            String ipAddress,
+            String userAgent
+    );
+
+    UserProfileResponse getProfile(String email);
+    void logout(String email, String ipAddress, String userAgent);
 }

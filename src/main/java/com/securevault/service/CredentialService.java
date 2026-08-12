@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
+import java.util.Map;
 
 public interface CredentialService {
 
@@ -29,4 +30,5 @@ public interface CredentialService {
     List<CredentialResponse> getDeletedCredentials(String email);
     void permanentlyDelete(Long id, String email);
     CredentialResponse getCredentialById(Long id, String email);
+    Map<String, Object> getPasswordHealth(String email);
 }

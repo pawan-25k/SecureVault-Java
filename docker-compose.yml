@@ -1,0 +1,52 @@
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: securevault-postgres
+    environment:
+      POSTGRES_DB: securevault
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - securevault-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: securevault-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - securevault-network
+
+  backend:
+    image: securevault-backend:latest
+    container_name: securevault-backend
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8080:8080"
+    environment:
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      AES_KEY: ${AES_KEY}
+
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/securevault
+
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+
+    networks:
+      - securevault-network
+
+volumes:
+  postgres_data:
+
+networks:
+  securevault-network:
+    driver: bridge
