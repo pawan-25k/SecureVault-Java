@@ -13,5 +13,40 @@ public interface UserService {
     );
 
     UserProfileResponse getProfile(String email);
-    void logout(String email, String ipAddress, String userAgent);
+
+    void logout(
+            String email,
+            String ipAddress,
+            String userAgent,
+            String token
+    );
+
+    MfaSetupResponse setupMfa(String email);
+
+    void enableMfa(
+            String email,
+            String code,
+            String ipAddress,
+            String userAgent
+    );
+
+    void disableMfa(
+            String email,
+            String code,
+            String ipAddress,
+            String userAgent
+    );
+
+    String requestPasswordReset(
+            String email,
+            String ipAddress,
+            String userAgent
+    );
+
+    void resetPassword(
+            String token,
+            String newPassword,
+            String ipAddress,
+            String userAgent
+    );
 }

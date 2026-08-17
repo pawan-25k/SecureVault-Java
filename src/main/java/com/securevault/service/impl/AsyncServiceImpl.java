@@ -11,18 +11,15 @@ public class AsyncServiceImpl implements AsyncService {
 
     @Override
     @Async("taskExecutor")
-    public void sendEmailNotification(String email, String subject) {
+    public void sendEmailNotification(
+            String email,
+            String subject) {
 
-        log.info("Async Email Task");
-        log.info("Thread : {}", Thread.currentThread().getName());
-
-        try {
-            Thread.sleep(3000);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-
-        log.info("Email notification completed for {}", email);
+        log.info(
+                "Email notification requested for {}: {}",
+                email,
+                subject
+        );
     }
 
     @Override

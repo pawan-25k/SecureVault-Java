@@ -53,11 +53,101 @@ public class AuthController {
             HttpServletRequest httpRequest) {
 
         String email = authentication.getName();
+
+        String ipAddress =
+                httpRequest.getRemoteAddr();
+
+        String userAgent =
+                httpRequest.getHeader("User-Agent");
+
+        String authHeader =
+                httpRequest.getHeader("Authorization");
+
+        String token = null;
+
+        if (authHeader != null
+                && authHeader.startsWith("Bearer ")) {
+
+            token = authHeader.substring(7);
+        }
+
+        userService.logout(
+                email,
+                ipAddress,
+                userAgent,
+                token
+        );
+
+        return ResponseEntity.ok(
+                "Logout successful"
+        );
+    }
+    @PostMapping("/mfa/enable")
+    public ResponseEntity<String> enableMfa(
+            Authentication authentication,
+            @Valid @RequestBody MfaCodeRequest request,
+            HttpServletRequest httpRequest) {
+
+        String email = authentication.getName();
         String ipAddress = httpRequest.getRemoteAddr();
         String userAgent = httpRequest.getHeader("User-Agent");
 
-        userService.logout(email, ipAddress, userAgent);
+        userService.enableMfa(
+                email,
+                request.getCode(),
+                ipAddress,
+                userAgent
+        );
 
-        return ResponseEntity.ok("Logout successful");
+        return ResponseEntity.ok("MFA enabled successfully");
+    }
+    @PostMapping("/mfa/disable")
+    public ResponseEntity<String> disableMfa(
+            Authentication authentication,
+            @Valid @RequestBody MfaCodeRequest request,
+            HttpServletRequest httpRequest) {
+
+        String email = authentication.getName();
+        String ipAddress = httpRequest.getRemoteAddr();
+        String userAgent = httpRequest.getHeader("User-Agent");
+
+        userService.disableMfa(
+                email,
+                request.getCode(),
+                ipAddress,
+                userAgent
+        );
+
+        return ResponseEntity.ok("MFA disabled successfully");
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<String> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        String result = userService.requestPasswordReset(
+                request.getEmail(),
+                httpRequest.getRemoteAddr(),
+                httpRequest.getHeader("User-Agent")
+        );
+
+        return ResponseEntity.ok(result);
+    }
+    @PostMapping("/reset-password")
+    public ResponseEntity<String> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        userService.resetPassword(
+                request.getToken(),
+                request.getNewPassword(),
+                httpRequest.getRemoteAddr(),
+                httpRequest.getHeader("User-Agent")
+        );
+
+        return ResponseEntity.ok(
+                "Password reset successful"
+        );
     }
 }
